@@ -37,7 +37,10 @@ from excel_handler import read_excel, create_template, export_excel
 
 logger = logging.getLogger(__name__)
 
-OWNER_ID = int(os.getenv("OWNER_ID", "0"))
+try:
+    OWNER_ID = int(os.getenv("OWNER_ID", "0"))
+except ValueError as exc:
+    raise RuntimeError("OWNER_ID باید یک شناسه عددی معتبر باشد.") from exc
 
 # ---------------------------------------------------------------- Callback data ---
 CB_MAIN = "menu_main"
@@ -257,11 +260,17 @@ async def cb_myid(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await myid_cmd(update, context)
 
 
+async def cb_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Handle the inline button that displays the help text."""
+    await help_command(update, context)
+
+
 # ---------------------------------------------------------------- هندلرهای منو ---
 async def cb_main(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await start(update, context)
 
 
+@require_auth
 async def cb_list(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     people = get_all_people()
     if not people:
@@ -278,12 +287,14 @@ async def cb_list(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await send_or_edit(update, text, reply_markup=back_keyboard())
 
 
+@require_auth
 async def cb_excel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await send_or_edit(
         update, "📁 گزینه‌های فایل اکسل:", reply_markup=excel_keyboard()
     )
 
 
+@require_auth
 async def cb_template(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
     await query.answer()
@@ -295,6 +306,7 @@ async def cb_template(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     await send_or_edit(update, "فایل قالب ارسال شد.", reply_markup=back_keyboard())
 
 
+@require_auth
 async def cb_export(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
     await query.answer()
@@ -312,6 +324,7 @@ async def cb_export(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await send_or_edit(update, "فایل خروجی ارسال شد.", reply_markup=back_keyboard())
 
 
+@require_auth
 async def cb_settings(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await send_or_edit(
         update, "⚙️ منوی تنظیمات:", reply_markup=settings_keyboard()
@@ -352,7 +365,7 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         return
 
     file_name = (document.file_name or "").lower()
-    if not (file_name.endswith(".xlsx") or file_name.endswith(".xls")):
+    if not file_name.endswith(".xlsx"):
         await update.effective_message.reply_text(
             "❗ لطفاً فقط فایل اکسل (.xlsx) بفرستید."
         )
@@ -406,6 +419,9 @@ async def add_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
 
 async def add_name(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     name = update.effective_message.text.strip()
+    if not name:
+        await update.effective_message.reply_text("❗ نام نمی‌تواند خالی باشد. دوباره بفرست:")
+        return ASK_NAME
     user_input[update.effective_user.id] = {"name": name}
     await update.effective_message.reply_text("روز تولد را بفرست (عدد ۱ تا ۳۱):")
     return ASK_DAY

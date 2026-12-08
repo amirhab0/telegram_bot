@@ -3,6 +3,7 @@
 از APScheduler با منطقه زمانی Asia/Tehran استفاده می‌شود.
 """
 import logging
+from html import escape
 from datetime import time
 from zoneinfo import ZoneInfo
 
@@ -25,14 +26,14 @@ def build_birthday_message(people) -> str:
     if len(people) == 1:
         p = people[0]
         return (
-            f"🎂 امروز تولد <b>{p['name']}</b> است!\n"
+            f"🎂 امروز تولد <b>{escape(str(p['name']))}</b> است!\n"
             f"تاریخ تولد: {p['day']}/{p['month']}/{p['year']} (شمسی)\n\n"
             "یادت نره پیام تبریک بذاری 🎁"
         )
     lines = [f"🎂 امروز تولد <b>{len(people)} نفر</b> است! ✨\n"]
     for p in people:
         lines.append(
-            f"• {p['name']} — {p['day']}/{p['month']}/{p['year']} (شمسی)"
+            f"• {escape(str(p['name']))} — {p['day']}/{p['month']}/{p['year']} (شمسی)"
         )
     lines.append("\nیادت نره به همه پیام تبریک بفرستی 🎁")
     return "\n".join(lines)

@@ -6,6 +6,7 @@
 from typing import List, Dict, Optional
 import openpyxl
 import os
+import jdatetime
 
 NAME_ALIASES = {"نام", "name", "fullname", "full_name"}
 DAY_ALIASES = {"روز", "day"}
@@ -32,38 +33,52 @@ def read_excel(file_path: str) -> List[Dict]:
     """
     خواندن فایل اکسل و بازگرداندن لیست دیکشنری‌ها با کلیدهای name, day, month, year.
     """
-    wb = openpyxl.load_workbook(file_path, data_only=True)
-    ws = wb.active
+    wb = openpyxl.load_workbook(file_path, data_only=True, read_only=True)
+    try:
+        rows = wb.active.iter_rows(values_only=True)
+        header = next(rows, None)
+        if header is None:
+            return []
 
-    rows = list(ws.iter_rows(values_only=True))
-    if not rows:
-        return []
+        col_map = {}
+        for idx, cell in enumerate(header):
+            norm = _normalize_header(cell)
+            if norm:
+                col_map[norm] = idx
 
-    header = rows[0]
-    col_map = {}
-    for idx, cell in enumerate(header):
-        norm = _normalize_header(cell)
-        if norm:
-            col_map[norm] = idx
+        required = {"name", "day", "month", "year"}
+        missing = required - set(col_map)
+        if missing:
+            raise ValueError(
+                "ستون‌های ضروری در فایل پیدا نشدند: " + ", ".join(sorted(missing))
+            )
 
-    required = {"name", "day", "month", "year"}
-    missing = required - set(col_map.keys())
-    if missing:
-        raise ValueError(
-            "ستون‌های ضروری در فایل پیدا نشدند: " + ", ".join(sorted(missing))
-        )
+        people = []
+        for row_number, row in enumerate(rows, start=2):
+            if not any(cell is not None and str(cell).strip() for cell in row):
+                continue
+            try:
+                name_value = row[col_map["name"]]
+                if name_value is None or not str(name_value).strip():
+                    raise ValueError("نام خالی است")
+                person = {
+                    "name": str(name_value).strip(),
+                    "day": int(row[col_map["day"]]),
+                    "month": int(row[col_map["month"]]),
+                    "year": int(row[col_map["year"]]),
+                }
+                jdatetime.date(
+                    person["year"], person["month"], person["day"]
+                )
+            except (IndexError, TypeError, ValueError) as exc:
+                raise ValueError(
+                    f"مقادیر سطر {row_number} کامل یا معتبر نیستند."
+                ) from exc
+            people.append(person)
 
-    people = []
-    for row in rows[1:]:
-        if not any(cell is not None and str(cell).strip() != "" for cell in row):
-            continue
-        name = str(row[col_map["name"]]).strip()
-        day = int(row[col_map["day"]])
-        month = int(row[col_map["month"]])
-        year = int(row[col_map["year"]])
-        people.append({"name": name, "day": day, "month": month, "year": year})
-
-    return people
+        return people
+    finally:
+        wb.close()
 
 
 def create_template(path: str = "template_birthdays.xlsx") -> str:
