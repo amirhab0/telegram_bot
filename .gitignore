@@ -1,0 +1,54 @@
+# Environment
+.env
+.venv/
+venv/
+.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+parts/
+var/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# SQLite database
+birthdays.db
+*.db
+*.sqlite
+*.sqlite3
+
+# Excel templates / exports
+template_birthdays.xlsx
+all_birthdays.xlsx
+*.xlsx
+*.xls
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Temporary
+/tmp/
