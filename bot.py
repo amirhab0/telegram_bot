@@ -252,6 +252,11 @@ async def myid_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     )
 
 
+async def cb_myid(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Handle the inline button that displays the user's Telegram ID."""
+    await myid_cmd(update, context)
+
+
 # ---------------------------------------------------------------- هندلرهای منو ---
 async def cb_main(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await start(update, context)

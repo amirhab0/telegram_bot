@@ -6,10 +6,12 @@ import os
 
 from dotenv import load_dotenv
 
+# Load configuration before importing bot.py, which reads OWNER_ID at
+# module import time.
+load_dotenv()
+
 from bot import build_application
 from birthday_scheduler import BirthdayScheduler
-
-load_dotenv()
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
@@ -20,8 +22,11 @@ logger = logging.getLogger(__name__)
 
 def main() -> None:
     token = os.getenv("BOT_TOKEN")
-    if not token:
-        raise RuntimeError("BOT_TOKEN در فایل .env تنظیم نشده است.")
+    if not token or token.startswith("123456789:"):
+        raise RuntimeError(
+            "BOT_TOKEN تنظیم نشده یا هنوز مقدار نمونه است. "
+            "توکن واقعی را در فایل .env یا متغیرهای محیطی قرار دهید."
+        )
 
     application = build_application(token)
 
