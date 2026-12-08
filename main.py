@@ -23,7 +23,7 @@ def main() -> None:
     if not token:
         raise RuntimeError("BOT_TOKEN در فایل .env تنظیم نشده است.")
 
-    application = build_application()
+    application = build_application(token)
 
     # زمان‌بندی بررسی روزانه تولدها
     scheduler = BirthdayScheduler(application)

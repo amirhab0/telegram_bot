@@ -671,9 +671,9 @@ async def export_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
 
 
 # ---------------------------------------------------------------- ساخت اپلیکیشن ---
-def build_application() -> Application:
+def build_application(token: str) -> Application:
     init_db()
-    application = Application.builder().build()
+    application = Application.builder().token(token).build()
 
     # دستورات عمومی
     application.add_handler(CommandHandler("start", start))
