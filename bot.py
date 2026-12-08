@@ -3,6 +3,7 @@
 """
 import logging
 import os
+import tempfile
 from functools import wraps
 from typing import Dict
 
@@ -174,6 +175,35 @@ async def send_or_edit(
         )
 
 
+async def send_excel_document(
+    message,
+    path: str,
+    filename: str,
+    caption: str,
+    reply_markup: InlineKeyboardMarkup | None = None,
+) -> None:
+    """Send a generated workbook as binary data and remove its temporary file."""
+    try:
+        with open(path, "rb") as workbook_file:
+            await message.reply_document(
+                document=InputFile(workbook_file, filename=filename),
+                caption=caption,
+                reply_markup=reply_markup,
+            )
+    finally:
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+
+
+def temporary_excel_path(prefix: str) -> str:
+    """Reserve a unique temporary path for a workbook generator."""
+    fd, path = tempfile.mkstemp(prefix=prefix, suffix=".xlsx")
+    os.close(fd)
+    return path
+
+
 def require_auth(func):
     """دکوراتور برای بررسی دسترسی کاربر (برای پیام و کالبک)."""
 
@@ -298,30 +328,34 @@ async def cb_excel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 async def cb_template(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
     await query.answer()
-    path = create_template("template_birthdays.xlsx")
-    await query.message.reply_document(
-        document=InputFile(path),
+    path = create_template(temporary_excel_path("template_birthdays_"))
+    await send_excel_document(
+        query.message,
+        path,
+        "template_birthdays.xlsx",
         caption="📄 فایل مثال اکسل. ستون‌ها: نام | روز | ماه | سال (شمسی).",
     )
-    await send_or_edit(update, "فایل قالب ارسال شد.", reply_markup=back_keyboard())
+    await query.edit_message_text("فایل قالب ارسال شد.", reply_markup=back_keyboard())
 
 
 @require_auth
 async def cb_export(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
-    await query.answer()
     people = get_all_people()
     if not people:
-        await query.edit_message_text(
-            "هیچ فردی ذخیره نشده است.", reply_markup=back_keyboard()
+        await send_or_edit(
+            update, "هیچ فردی ذخیره نشده است.", reply_markup=back_keyboard()
         )
         return
-    path = export_excel(people, "all_birthdays.xlsx")
-    await query.message.reply_document(
-        document=InputFile(path),
+    await query.answer()
+    path = export_excel(people, temporary_excel_path("all_birthdays_"))
+    await send_excel_document(
+        query.message,
+        path,
+        "all_birthdays.xlsx",
         caption=f"📥 لیست کامل {len(people)} نفر ذخیره‌شده.",
     )
-    await send_or_edit(update, "فایل خروجی ارسال شد.", reply_markup=back_keyboard())
+    await query.edit_message_text("فایل خروجی ارسال شد.", reply_markup=back_keyboard())
 
 
 @require_auth
@@ -371,11 +405,11 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         )
         return
 
-    file = await context.bot.get_file(document.file_id)
-    tmp_path = f"/tmp/{document.file_id}.xlsx"
-    await file.download_to_drive(tmp_path)
-
+    with tempfile.NamedTemporaryFile(prefix="birthday_upload_", suffix=".xlsx", delete=False) as tmp_file:
+        tmp_path = tmp_file.name
     try:
+        file = await context.bot.get_file(document.file_id)
+        await file.download_to_drive(tmp_path)
         people = read_excel(tmp_path)
     except ValueError as exc:
         await update.effective_message.reply_text(f"❌ خطا در خواندن فایل:\n{exc}")
@@ -396,7 +430,7 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     await update.effective_message.reply_text(
         f"✅ فایل اکسل دریافت شد.\n"
         f"افزوده شده: {result['added']} نفر\n"
-        f"تکراری (جلوگیری نشده): {result['skipped']} نفر\n"
+        f"تکراری (نادیده گرفته‌شده): {result['skipped']} نفر\n"
         f"کل ذخیره‌شده: {count_people()} نفر",
         reply_markup=main_keyboard(is_owner(update.effective_user.id)),
     )
@@ -669,9 +703,11 @@ async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 @require_auth
 async def template_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    path = create_template("template_birthdays.xlsx")
-    await update.effective_message.reply_document(
-        document=InputFile(path),
+    path = create_template(temporary_excel_path("template_birthdays_"))
+    await send_excel_document(
+        update.effective_message,
+        path,
+        "template_birthdays.xlsx",
         caption="📄 فایل مثال اکسل. ستون‌ها: نام | روز | ماه | سال (شمسی).",
         reply_markup=main_keyboard(is_owner(update.effective_user.id)),
     )
@@ -683,9 +719,11 @@ async def export_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     if not people:
         await update.effective_message.reply_text("هیچ فردی ذخیره نشده است.")
         return
-    path = export_excel(people, "all_birthdays.xlsx")
-    await update.effective_message.reply_document(
-        document=InputFile(path),
+    path = export_excel(people, temporary_excel_path("all_birthdays_"))
+    await send_excel_document(
+        update.effective_message,
+        path,
+        "all_birthdays.xlsx",
         caption=f"📥 لیست کامل {len(people)} نفر ذخیره‌شده.",
         reply_markup=main_keyboard(is_owner(update.effective_user.id)),
     )
