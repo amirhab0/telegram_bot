@@ -20,8 +20,8 @@
 
 ```bash
 # ۱. کلون کردن ریپو (اگر هنوز روی سرور نیستید)
-git clone https://github.com/karbartar/telegram-birthday-bot.git
-cd telegram-birthday-bot
+git clone https://github.com/amirhab0/telegram_bot.git
+cd telegram_bot
 
 # ۲. اجرای اسکریپت استقرار
 chmod +x deploy.sh
