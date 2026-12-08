@@ -60,6 +60,11 @@ CB_ADMIN_ADD = "admin_add"
 CB_ADMIN_REMOVE = "admin_remove"
 CB_ADMIN_LIST = "admin_list"
 CB_BACK = "menu_back"
+CB_LIST_PAGE = "people_page"
+CB_PERSON_DELETE = "people_delete"
+CB_PERSON_DELETE_CONFIRM = "people_delete_confirm"
+CB_PERSON_DELETE_CANCEL = "people_delete_cancel"
+PEOPLE_PER_PAGE = 8
 
 # حالت‌های dialogue برای افزودن دستی
 ASK_NAME, ASK_DAY, ASK_MONTH, ASK_YEAR = range(4)
@@ -302,19 +307,121 @@ async def cb_main(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 @require_auth
 async def cb_list(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await show_people_list(update, page=0)
+
+
+async def show_people_list(
+    update: Update, page: int = 0, notice: str | None = None
+) -> None:
     people = get_all_people()
     if not people:
-        await send_or_edit(update, "هیچ فردی ذخیره نشده است.", reply_markup=back_keyboard())
+        text = (notice + "\n\n" if notice else "") + "📋 هنوز همکاری ثبت نشده است."
+        await send_or_edit(update, text, reply_markup=back_keyboard())
         return
-    lines = ["📋 لیست افراد ذخیره‌شده:\n"]
-    for p in people:
+
+    page_count = (len(people) + PEOPLE_PER_PAGE - 1) // PEOPLE_PER_PAGE
+    page = max(0, min(page, page_count - 1))
+    start = page * PEOPLE_PER_PAGE
+    page_people = people[start : start + PEOPLE_PER_PAGE]
+    lines = []
+    if notice:
+        lines.extend([notice, ""])
+    lines.extend(
+        [
+            f"📋 فهرست همکاران ({start + 1} تا {start + len(page_people)} از {len(people)})",
+            "برای حذف هر نفر، دکمه زیر نام او را بزنید:",
+            "",
+        ]
+    )
+    keyboard = []
+    for index, person in enumerate(page_people, start=start + 1):
+        name = " ".join(str(person["name"]).split())[:100]
         lines.append(
-            f"#{p['id']} — {p['name']} — {p['day']}/{p['month']}/{p['year']} (شمسی)"
+            f"{index}. {name}\n   🎂 {person['day']}/{person['month']}/{person['year']} (شمسی)"
         )
-    text = "\n".join(lines)
-    if len(text) > 4000:
-        text = text[:4000] + "\n... (لیست طولانی است)"
-    await send_or_edit(update, text, reply_markup=back_keyboard())
+        keyboard.append(
+            [
+                InlineKeyboardButton(
+                    f"🗑 حذف {name[:50]}",
+                    callback_data=f"{CB_PERSON_DELETE}:{person['id']}:{page}",
+                )
+            ]
+        )
+
+    navigation = []
+    if page > 0:
+        navigation.append(
+            InlineKeyboardButton("⬅️ قبلی", callback_data=f"{CB_LIST_PAGE}:{page - 1}")
+        )
+    if page + 1 < page_count:
+        navigation.append(
+            InlineKeyboardButton("بعدی ➡️", callback_data=f"{CB_LIST_PAGE}:{page + 1}")
+        )
+    if navigation:
+        keyboard.append(navigation)
+    keyboard.append(
+        [InlineKeyboardButton("🔙 بازگشت به منوی اصلی", callback_data=CB_MAIN)]
+    )
+    await send_or_edit(
+        update, "\n".join(lines), reply_markup=InlineKeyboardMarkup(keyboard)
+    )
+
+
+@require_auth
+async def cb_list_page(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    page = int(update.callback_query.data.rsplit(":", 1)[1])
+    await show_people_list(update, page=page)
+
+
+@require_auth
+async def cb_person_delete(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    _, person_id, page = update.callback_query.data.split(":")
+    person_id, page = int(person_id), int(page)
+    person = next((p for p in get_all_people() if p["id"] == person_id), None)
+    if person is None:
+        await show_people_list(update, page, "این همکار قبلاً حذف شده است.")
+        return
+
+    name = " ".join(str(person["name"]).split())[:100]
+    keyboard = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    "✅ بله، حذف شود",
+                    callback_data=f"{CB_PERSON_DELETE_CONFIRM}:{person_id}:{page}",
+                ),
+                InlineKeyboardButton(
+                    "لغو", callback_data=f"{CB_PERSON_DELETE_CANCEL}:{page}"
+                ),
+            ]
+        ]
+    )
+    await send_or_edit(
+        update, f"همکار «{name}» از فهرست حذف شود؟", reply_markup=keyboard
+    )
+
+
+@require_auth
+async def cb_person_delete_confirm(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    _, person_id, page = update.callback_query.data.split(":")
+    person_id, page = int(person_id), int(page)
+    person = next((p for p in get_all_people() if p["id"] == person_id), None)
+    if person is None:
+        await show_people_list(update, page, "این همکار قبلاً حذف شده است.")
+        return
+    delete_person(person_id)
+    name = " ".join(str(person["name"]).split())[:100]
+    await show_people_list(update, page, f"✅ «{name}» حذف شد.")
+
+
+@require_auth
+async def cb_person_delete_cancel(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    page = int(update.callback_query.data.rsplit(":", 1)[1])
+    await show_people_list(update, page)
 
 
 @require_auth
@@ -760,6 +867,25 @@ def build_application(token: str) -> Application:
     # دکمه‌های منو (CallbackQuery)
     application.add_handler(CallbackQueryHandler(cb_main, pattern=f"^{CB_MAIN}$"))
     application.add_handler(CallbackQueryHandler(cb_list, pattern=f"^{CB_LIST}$"))
+    application.add_handler(
+        CallbackQueryHandler(cb_list_page, pattern=rf"^{CB_LIST_PAGE}:\d+$")
+    )
+    application.add_handler(
+        CallbackQueryHandler(
+            cb_person_delete, pattern=rf"^{CB_PERSON_DELETE}:\d+:\d+$"
+        )
+    )
+    application.add_handler(
+        CallbackQueryHandler(
+            cb_person_delete_confirm,
+            pattern=rf"^{CB_PERSON_DELETE_CONFIRM}:\d+:\d+$",
+        )
+    )
+    application.add_handler(
+        CallbackQueryHandler(
+            cb_person_delete_cancel, pattern=rf"^{CB_PERSON_DELETE_CANCEL}:\d+$"
+        )
+    )
     application.add_handler(CallbackQueryHandler(cb_excel, pattern=f"^{CB_EXCEL}$"))
     application.add_handler(CallbackQueryHandler(cb_template, pattern=f"^{CB_TEMPLATE}$"))
     application.add_handler(CallbackQueryHandler(cb_export, pattern=f"^{CB_EXPORT}$"))
