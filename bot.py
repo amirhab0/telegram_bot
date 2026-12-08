@@ -338,6 +338,7 @@ async def show_people_list(
         name = " ".join(str(person["name"]).split())[:100]
         lines.append(
             f"{index}. {name}\n   🎂 {person['day']}/{person['month']}/{person['year']} (شمسی)"
+            f" • شناسه #{person['id']}"
         )
         keyboard.append(
             [
