@@ -1,18 +1,18 @@
 """
-بررسی روزانه تولدها و ارسال پیام تبریک به چت مقصد.
+بررسی روزانه تولدها و ارسال پیام تبریک برای مالک و کاربران مجاز.
 از APScheduler با منطقه زمانی Asia/Tehran استفاده می‌شود.
 """
 import logging
+import os
 from html import escape
-from datetime import time
+from datetime import datetime, time
 from zoneinfo import ZoneInfo
 
-from telegram import Bot
 from telegram.ext import Application
 
 import jdatetime
 
-from database import get_people_birthday_today, get_target_chat
+from database import get_admin_ids, get_people_birthday_today
 
 logger = logging.getLogger(__name__)
 
@@ -62,24 +62,39 @@ class BirthdayScheduler:
 
     async def _check_birthdays(self, context) -> None:
         """کارjob که هر روز اجرا می‌شود."""
-        today = jdatetime.date.today()
+        today = jdatetime.date.fromgregorian(
+            date=datetime.now(TEHRAN_TZ).date()
+        )
         people = get_people_birthday_today(today.day, today.month)
         if not people:
             logger.info(f"هیچ تولدی برای امروز ({today}) پیدا نشد.")
             return
 
-        target_chat = get_target_chat()
-        if target_chat is None:
-            logger.warning("چت مقصد تنظیم نشده است؛ پیام تولد ارسال نمی‌شود.")
+        try:
+            owner_id = int(os.getenv("OWNER_ID", "0"))
+        except ValueError:
+            logger.exception("OWNER_ID معتبر نیست؛ اعلان تولد ارسال نشد.")
+            return
+        admin_ids = get_admin_ids(owner_id)
+        if not admin_ids:
+            logger.warning("هیچ مدیری برای دریافت اعلان پیدا نشد.")
             return
 
         message = build_birthday_message(people)
-        try:
-            await self.application.bot.send_message(
-                chat_id=target_chat,
-                text=message,
-                parse_mode="HTML",
-            )
-            logger.info(f"پیام تولد برای {len(people)} نفر ارسال شد.")
-        except Exception as exc:
-            logger.exception(f"خطا در ارسال پیام تولد: {exc}")
+        sent = 0
+        for admin_id in admin_ids:
+            try:
+                await self.application.bot.send_message(
+                    chat_id=admin_id,
+                    text=message,
+                    parse_mode="HTML",
+                )
+                sent += 1
+            except Exception:
+                logger.exception(
+                    "ارسال اعلان تولد به مدیر %s ناموفق بود.", admin_id
+                )
+        logger.info(
+            "اعلان تولد برای %s نفر به %s از %s مدیر ارسال شد.",
+            len(people), sent, len(admin_ids),
+        )

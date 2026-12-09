@@ -27,8 +27,7 @@ from database import (
     get_all_people,
     count_people,
     delete_person,
-    set_target_chat,
-    get_target_chat,
+    get_admin_ids,
     is_authorized,
     add_authorized,
     remove_authorized,
@@ -51,7 +50,6 @@ CB_EXCEL = "menu_excel"
 CB_TEMPLATE = "menu_template"
 CB_EXPORT = "menu_export"
 CB_SETTINGS = "menu_settings"
-CB_SETCHAT = "menu_setchat"
 CB_STATS = "menu_stats"
 CB_MYID = "menu_myid"
 CB_HELP = "menu_help"
@@ -125,8 +123,7 @@ def excel_keyboard() -> InlineKeyboardMarkup:
 def settings_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
-            [InlineKeyboardButton("⚙️ تنظیم چت مقصد", callback_data=CB_SETCHAT)],
-            [InlineKeyboardButton("📊 آمار ذخیره‌شده‌ها", callback_data=CB_STATS)],
+            [InlineKeyboardButton("📊 آمار و دریافت‌کنندگان اعلان", callback_data=CB_STATS)],
             [InlineKeyboardButton("🔙 بازگشت", callback_data=CB_MAIN)],
         ]
     )
@@ -268,7 +265,7 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         "• 📋 لیست تولدها — نمایش همه ذخیره‌شده‌ها\n"
         "• 🎂 افزودن همکار — افزودن دستی فرد جدید\n"
         "• 📁 فایل اکسل — آپلود فایل یا دریافت قالب/خروجی\n"
-        "• ⚙️ تنظیمات — تنظیم چت مقصد و مشاهده آمار\n"
+        "• ⚙️ تنظیمات — مشاهده آمار و دریافت‌کنندگان اعلان\n"
         "• 🆔 شناسه من — نمایش شناسه عددی خودتان\n"
         "• ❓ راهنما — این پیام\n\n"
         "(فقط مالک ربات)\n"
@@ -474,27 +471,15 @@ async def cb_settings(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
 
 @require_auth
-async def cb_setchat(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    query = update.callback_query
-    await query.answer()
-    chat = update.effective_chat
-    set_target_chat(chat.id)
-    await send_or_edit(
-        update,
-        f"✅ چت مقصد تنظیم شد: {chat.id}\nامروز تولدها را اینجا می‌فرستد.",
-        reply_markup=back_keyboard(),
-    )
-
-
-@require_auth
 async def cb_stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
     await query.answer()
     n = count_people()
-    target = get_target_chat()
+    recipients = len(get_admin_ids(OWNER_ID))
     await send_or_edit(
         update,
-        f"📊 تعداد افراد ذخیره‌شده: {n}\n🎯 چت مقصد: {target if target else 'تنظیم نشده است'}",
+        f"📊 تعداد افراد ذخیره‌شده: {n}\n"
+        f"🎂 اعلان تولد برای {recipients} مدیر (مالک و کاربران مجاز) ارسال می‌شود.",
         reply_markup=back_keyboard(),
     )
 
@@ -790,21 +775,12 @@ async def admins_list(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
 # ---------------------------------------------------------------- دستورات Legacy ---
 @require_auth
-async def setchat_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    chat = update.effective_chat
-    set_target_chat(chat.id)
-    await update.effective_message.reply_text(
-        f"✅ چت مقصد تنظیم شد: {chat.id}",
-        reply_markup=main_keyboard(is_owner(update.effective_user.id)),
-    )
-
-
-@require_auth
 async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     n = count_people()
-    target = get_target_chat()
+    recipients = len(get_admin_ids(OWNER_ID))
     await update.effective_message.reply_text(
-        f"📊 تعداد افراد ذخیره‌شده: {n}\n🎯 چت مقصد: {target if target else 'تنظیم نشده است'}",
+        f"📊 تعداد افراد ذخیره‌شده: {n}\n"
+        f"🎂 اعلان تولد برای {recipients} مدیر (مالک و کاربران مجاز) ارسال می‌شود.",
         reply_markup=main_keyboard(is_owner(update.effective_user.id)),
     )
 
@@ -891,7 +867,6 @@ def build_application(token: str) -> Application:
     application.add_handler(CallbackQueryHandler(cb_template, pattern=f"^{CB_TEMPLATE}$"))
     application.add_handler(CallbackQueryHandler(cb_export, pattern=f"^{CB_EXPORT}$"))
     application.add_handler(CallbackQueryHandler(cb_settings, pattern=f"^{CB_SETTINGS}$"))
-    application.add_handler(CallbackQueryHandler(cb_setchat, pattern=f"^{CB_SETCHAT}$"))
     application.add_handler(CallbackQueryHandler(cb_stats, pattern=f"^{CB_STATS}$"))
     application.add_handler(CallbackQueryHandler(cb_myid, pattern=f"^{CB_MYID}$"))
     application.add_handler(CallbackQueryHandler(cb_help, pattern=f"^{CB_HELP}$"))
@@ -906,7 +881,6 @@ def build_application(token: str) -> Application:
     application.add_handler(CommandHandler("admins", admins_list))
 
     # دستورات legacy (معمولی) برای کاربران مجاز
-    application.add_handler(CommandHandler("setchat", setchat_cmd))
     application.add_handler(CommandHandler("stats", stats_cmd))
     application.add_handler(CommandHandler("template", template_cmd))
     application.add_handler(CommandHandler("export", export_cmd))

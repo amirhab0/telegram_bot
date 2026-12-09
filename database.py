@@ -31,14 +31,6 @@ def init_db() -> None:
             )
             """
         )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS settings (
-                key TEXT PRIMARY KEY,
-                value TEXT NOT NULL
-            )
-            """
-        )
         conn.commit()
     finally:
         conn.close()
@@ -199,24 +191,9 @@ def get_authorized() -> List[Dict]:
         conn.close()
 
 
-def set_target_chat(chat_id: int) -> None:
-    """تنظیم چت مقصد برای اعلان تولدها."""
-    conn = get_connection()
-    try:
-        conn.execute(
-            "INSERT INTO settings (key, value) VALUES ('target_chat', ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (str(chat_id),),
-        )
-        conn.commit()
-    finally:
-        conn.close()
-
-
-def get_target_chat() -> Optional[int]:
-    conn = get_connection()
-    try:
-        row = conn.execute("SELECT value FROM settings WHERE key = 'target_chat'").fetchone()
-        return int(row["value"]) if row else None
-    finally:
-        conn.close()
+def get_admin_ids(owner_id: Optional[int] = None) -> List[int]:
+    """Return the owner and all authorized user IDs without duplicates."""
+    admin_ids = [row["user_id"] for row in get_authorized()]
+    if owner_id:
+        admin_ids.append(owner_id)
+    return list(dict.fromkeys(admin_ids))
