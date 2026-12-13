@@ -31,6 +31,7 @@ from database import (
     count_people,
     delete_person,
     update_person,
+    replace_people,
     get_admin_ids,
     is_authorized,
     add_authorized,
@@ -51,6 +52,9 @@ CB_MAIN = "menu_main"
 CB_LIST = "menu_list"
 CB_ADD = "menu_add"
 CB_EXCEL = "menu_excel"
+CB_EXCEL_IMPORT_ADD = "excel_import_add"
+CB_EXCEL_IMPORT_REPLACE = "excel_import_replace"
+CB_EXCEL_IMPORT_CANCEL = "excel_import_cancel"
 CB_TEMPLATE = "menu_template"
 CB_EXPORT = "menu_export"
 CB_SETTINGS = "menu_settings"
@@ -761,12 +765,52 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         await update.effective_message.reply_text("فایل خالی است یا داده‌ای پیدا نشد.")
         return
 
-    result = add_people(people)
+    context.user_data["pending_excel_people"] = people
     await update.effective_message.reply_text(
-        f"✅ فایل اکسل دریافت شد.\n"
+        f"فایل معتبر است و {len(people)} تولد دارد. چه کاری انجام دهم؟\n\n"
+        "افزودن، اطلاعات فعلی را نگه می‌دارد و موارد تکراری را نادیده می‌گیرد.\n"
+        "جایگزینی، کل فهرست فعلی را با اطلاعات این فایل عوض می‌کند.",
+        reply_markup=InlineKeyboardMarkup(
+            [
+                [InlineKeyboardButton("➕ افزودن به فهرست فعلی", callback_data=CB_EXCEL_IMPORT_ADD)],
+                [InlineKeyboardButton("🔄 جایگزینی کل فهرست", callback_data=CB_EXCEL_IMPORT_REPLACE)],
+                [InlineKeyboardButton("لغو", callback_data=CB_EXCEL_IMPORT_CANCEL)],
+            ]
+        ),
+    )
+
+
+@require_auth
+async def cb_excel_import_choice(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    query = update.callback_query
+    people = context.user_data.pop("pending_excel_people", None)
+    await query.answer()
+    if not people:
+        await query.edit_message_text("فایل آماده واردکردن نیست؛ لطفاً دوباره آن را بفرستید.")
+        return
+
+    replace = query.data == CB_EXCEL_IMPORT_REPLACE
+    result = replace_people(people) if replace else add_people(people)
+    action = "جایگزین شد" if replace else "به فهرست اضافه شد"
+    await query.edit_message_text(
+        f"✅ فایل اکسل {action}.\n"
         f"افزوده شده: {result['added']} نفر\n"
         f"تکراری (نادیده گرفته‌شده): {result['skipped']} نفر\n"
         f"کل ذخیره‌شده: {count_people()} نفر",
+        reply_markup=main_keyboard(is_owner(update.effective_user.id)),
+    )
+
+
+@require_auth
+async def cb_excel_import_cancel(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    context.user_data.pop("pending_excel_people", None)
+    await update.callback_query.answer()
+    await update.callback_query.edit_message_text(
+        "واردکردن فایل لغو شد.",
         reply_markup=main_keyboard(is_owner(update.effective_user.id)),
     )
 
@@ -1100,6 +1144,15 @@ def build_application(token: str) -> Application:
     # دکمه‌های منو (CallbackQuery)
     application.add_handler(CallbackQueryHandler(cb_main, pattern=f"^{CB_MAIN}$"))
     application.add_handler(CallbackQueryHandler(cb_list, pattern=f"^{CB_LIST}$"))
+    application.add_handler(
+        CallbackQueryHandler(
+            cb_excel_import_choice,
+            pattern=rf"^(?:{CB_EXCEL_IMPORT_ADD}|{CB_EXCEL_IMPORT_REPLACE})$",
+        )
+    )
+    application.add_handler(
+        CallbackQueryHandler(cb_excel_import_cancel, pattern=f"^{CB_EXCEL_IMPORT_CANCEL}$")
+    )
     application.add_handler(
         CallbackQueryHandler(cb_list_months, pattern=f"^{CB_LIST_MONTHS}$")
     )

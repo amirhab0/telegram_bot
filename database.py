@@ -72,6 +72,33 @@ def add_people(people: List[Dict]) -> Dict[str, int]:
     return {"added": added, "skipped": skipped}
 
 
+def replace_people(people: List[Dict]) -> Dict[str, int]:
+    """Replace the full personnel list in one transaction, skipping duplicate rows."""
+    conn = get_connection()
+    added = 0
+    skipped = 0
+    try:
+        with conn:
+            conn.execute("DELETE FROM personnel")
+            for person in people:
+                try:
+                    conn.execute(
+                        "INSERT INTO personnel (name, day, month, year) VALUES (?, ?, ?, ?)",
+                        (
+                            str(person["name"]).strip(),
+                            int(person["day"]),
+                            int(person["month"]),
+                            int(person["year"]),
+                        ),
+                    )
+                    added += 1
+                except sqlite3.IntegrityError:
+                    skipped += 1
+        return {"added": added, "skipped": skipped}
+    finally:
+        conn.close()
+
+
 def get_all_people() -> List[Dict]:
     """بازگرداندن لیست تمام افراد ذخیره‌شده."""
     conn = get_connection()
