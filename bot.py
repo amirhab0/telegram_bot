@@ -52,6 +52,7 @@ CB_MAIN = "menu_main"
 CB_LIST = "menu_list"
 CB_ADD = "menu_add"
 CB_EXCEL = "menu_excel"
+CB_EXCEL_UPLOAD = "excel_upload"
 CB_EXCEL_IMPORT_ADD = "excel_import_add"
 CB_EXCEL_IMPORT_REPLACE = "excel_import_replace"
 CB_EXCEL_IMPORT_CANCEL = "excel_import_cancel"
@@ -134,6 +135,7 @@ def main_keyboard(is_owner_flag: bool = False) -> InlineKeyboardMarkup:
 def excel_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
+            [InlineKeyboardButton("📤 بارگذاری فایل اکسل", callback_data=CB_EXCEL_UPLOAD)],
             [InlineKeyboardButton("📄 قالب فایل اکسل", callback_data=CB_TEMPLATE)],
             [InlineKeyboardButton("📥 خروجی همه تولدها", callback_data=CB_EXPORT)],
             [InlineKeyboardButton("🔙 بازگشت", callback_data=CB_MAIN)],
@@ -285,14 +287,14 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         "(دستورات زیر از طریق منو هم قابل دسترسی هستند)\n"
         "• 📋 لیست تولدها — نمایش تولدهای ماه جاری، انتخاب ماه و جستجو بر اساس نام\n"
         "• 🎂 افزودن همکار — افزودن دستی فرد جدید\n"
-        "• 📁 فایل اکسل — آپلود فایل یا دریافت قالب/خروجی\n"
+        "• 📁 فایل اکسل — بارگذاری فایل یا دریافت قالب/خروجی\n"
         "• ⚙️ تنظیمات — مشاهده آمار و دریافت‌کنندگان اعلان\n"
         "• 🆔 شناسه من — نمایش شناسه عددی خودتان\n"
         "• ❓ راهنما — این پیام\n\n"
         "(فقط مالک ربات)\n"
         "• 👤 مدیریت کاربران — اضافه/حذف/لیست کاربران مجاز\n\n"
         "📁 فرمت اکسل:\nستون‌های جداگانه «نام»، «روز»، «ماه»، «سال» (شمسی).\n\n"
-        "⏰ هر روز ساعت ۰۸:۰۰ تهران، تولدهای امروز annunci می‌شود."
+        "⏰ هر روز ساعت ۰۸:۰۰ به وقت تهران، تولدهای امروز اعلام می‌شود."
     )
     await send_or_edit(update, text, reply_markup=back_keyboard())
 
@@ -672,6 +674,15 @@ async def cb_person_delete_cancel(
 async def cb_excel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await send_or_edit(
         update, "📁 گزینه‌های فایل اکسل:", reply_markup=excel_keyboard()
+    )
+
+
+@require_auth
+async def cb_excel_upload(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await send_or_edit(
+        update,
+        "📤 لطفاً فایل اکسل با پسوند .xlsx را همین‌جا ارسال کنید.",
+        reply_markup=back_keyboard(),
     )
 
 
@@ -1144,6 +1155,9 @@ def build_application(token: str) -> Application:
     # دکمه‌های منو (CallbackQuery)
     application.add_handler(CallbackQueryHandler(cb_main, pattern=f"^{CB_MAIN}$"))
     application.add_handler(CallbackQueryHandler(cb_list, pattern=f"^{CB_LIST}$"))
+    application.add_handler(
+        CallbackQueryHandler(cb_excel_upload, pattern=f"^{CB_EXCEL_UPLOAD}$")
+    )
     application.add_handler(
         CallbackQueryHandler(
             cb_excel_import_choice,
