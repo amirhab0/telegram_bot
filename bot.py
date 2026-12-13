@@ -30,6 +30,7 @@ from database import (
     get_all_people,
     count_people,
     delete_person,
+    update_person,
     get_admin_ids,
     is_authorized,
     add_authorized,
@@ -70,6 +71,8 @@ CB_LIST_MONTH = "people_month"
 CB_LIST_SEARCH = "people_search"
 CB_LIST_SEARCH_CANCEL = "people_search_cancel"
 CB_LIST_SEARCH_CLEAR = "people_search_clear"
+CB_PERSON_DETAILS = "people_details"
+CB_PERSON_EDIT = "people_edit"
 PEOPLE_PER_PAGE = 8
 JALALI_MONTHS = (
     "فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور",
@@ -79,6 +82,7 @@ TEHRAN_TZ = ZoneInfo("Asia/Tehran")
 
 # حالت‌های dialogue برای افزودن دستی
 ASK_NAME, ASK_DAY, ASK_MONTH, ASK_YEAR = range(4)
+EDIT_NAME, EDIT_DAY, EDIT_MONTH, EDIT_YEAR = range(4, 8)
 
 # موقت نگه‌داشتن اطلاعات در حال وارد کردن
 user_input: Dict[int, Dict] = {}
@@ -356,7 +360,7 @@ async def show_people_list(
         lines.extend(
             [
                 f"🎂 تولدهای {month_label} ({start + 1} تا {start + len(page_people)} از {len(people)})",
-                "برای حذف هر نفر، دکمه زیر نام او را بزنید:",
+                "برای ویرایش یا حذف، نام شخص را انتخاب کنید:",
                 "",
             ]
         )
@@ -379,15 +383,15 @@ async def show_people_list(
 
     for index, person in enumerate(page_people, start=start + 1):
         name = " ".join(str(person["name"]).split())[:100]
-        lines.append(
-            f"{index}. {name}\n   🎂 {person['day']}/{person['month']}/{person['year']} (شمسی)"
-            f" • شناسه #{person['id']}"
-        )
+        birthday = f"{person['day']}/{person['month']}/{person['year']}"
+        label_prefix = f"{index}. "
+        label_suffix = f" — 🎂 {birthday}"
+        button_name = name[: max(1, 64 - len(label_prefix) - len(label_suffix))]
         keyboard.append(
             [
                 InlineKeyboardButton(
-                    f"🗑 حذف {name[:50]}",
-                    callback_data=f"{CB_PERSON_DELETE}:{person['id']}:{page}",
+                    f"{label_prefix}{button_name}{label_suffix}",
+                    callback_data=f"{CB_PERSON_DETAILS}:{person['id']}:{page}",
                 )
             ]
         )
@@ -511,6 +515,102 @@ async def cb_list_search_clear(
 async def cb_list_page(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     page = int(update.callback_query.data.rsplit(":", 1)[1])
     await show_people_list(update, context, page=page)
+
+
+@require_auth
+async def cb_person_details(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    _, person_id, page = update.callback_query.data.split(":")
+    person_id, page = int(person_id), int(page)
+    person = next((p for p in get_all_people() if p["id"] == person_id), None)
+    if person is None:
+        await show_people_list(update, context, page, "این همکار قبلاً حذف شده است.")
+        return
+    keyboard = InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton("✏️ ویرایش", callback_data=f"{CB_PERSON_EDIT}:{person_id}:{page}")],
+            [InlineKeyboardButton("🗑 حذف", callback_data=f"{CB_PERSON_DELETE}:{person_id}:{page}")],
+            [InlineKeyboardButton("🔙 بازگشت به فهرست", callback_data=f"{CB_LIST_PAGE}:{page}")],
+        ]
+    )
+    await send_or_edit(
+        update,
+        f"🎂 {person['name']}\nتاریخ تولد: {person['day']}/{person['month']}/{person['year']} (شمسی)\nشناسه: #{person['id']}",
+        reply_markup=keyboard,
+    )
+
+
+@require_auth
+async def person_edit_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    _, person_id, page = update.callback_query.data.split(":")
+    person_id, page = int(person_id), int(page)
+    person = next((p for p in get_all_people() if p["id"] == person_id), None)
+    if person is None:
+        await show_people_list(update, context, page, "این همکار قبلاً حذف شده است.")
+        return ConversationHandler.END
+    context.user_data["editing_person_id"] = person_id
+    context.user_data["editing_person_page"] = page
+    user_input[update.effective_user.id] = {"name": person["name"]}
+    await update.callback_query.answer()
+    await update.callback_query.edit_message_text(
+        f"نام فعلی: {person['name']}\nنام جدید را بفرستید. برای لغو /cancel را بفرستید."
+    )
+    return EDIT_NAME
+
+
+async def edit_person_name(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    name = update.effective_message.text.strip()
+    if not name:
+        await update.effective_message.reply_text("نام نمی‌تواند خالی باشد. دوباره بفرستید:")
+        return EDIT_NAME
+    user_input[update.effective_user.id]["name"] = name
+    await update.effective_message.reply_text("روز تولد جدید را بفرستید (۱ تا ۳۱):")
+    return EDIT_DAY
+
+
+async def edit_person_day(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    try:
+        day = int(update.effective_message.text.strip())
+    except ValueError:
+        await update.effective_message.reply_text("لطفاً روز را به صورت عدد بفرستید:")
+        return EDIT_DAY
+    user_input[update.effective_user.id]["day"] = day
+    await update.effective_message.reply_text("ماه تولد جدید را بفرستید (۱ تا ۱۲):")
+    return EDIT_MONTH
+
+
+async def edit_person_month(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    try:
+        month = int(update.effective_message.text.strip())
+    except ValueError:
+        await update.effective_message.reply_text("لطفاً ماه را به صورت عدد بفرستید:")
+        return EDIT_MONTH
+    user_input[update.effective_user.id]["month"] = month
+    await update.effective_message.reply_text("سال تولد جدید را بفرستید (شمسی):")
+    return EDIT_YEAR
+
+
+async def edit_person_year(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    try:
+        year = int(update.effective_message.text.strip())
+    except ValueError:
+        await update.effective_message.reply_text("لطفاً سال را به صورت عدد بفرستید:")
+        return EDIT_YEAR
+    data = user_input.pop(update.effective_user.id, {})
+    person_id = context.user_data.pop("editing_person_id", None)
+    page = context.user_data.pop("editing_person_page", 0)
+    if not is_valid_jalali_date(data.get("day"), data.get("month"), year):
+        await update.effective_message.reply_text(
+            "تاریخ واردشده معتبر نیست. ویرایش لغو شد؛ از فهرست دوباره تلاش کنید."
+        )
+        return ConversationHandler.END
+    if not person_id or not update_person(person_id, data["name"], data["day"], data["month"], year):
+        await update.effective_message.reply_text(
+            "این تغییر ذخیره نشد؛ ممکن است اطلاعات تکراری باشد یا همکار حذف شده باشد."
+        )
+        return ConversationHandler.END
+    await update.effective_message.reply_text("✅ اطلاعات تولد به‌روزرسانی شد.")
+    await show_people_list(update, context, page)
+    return ConversationHandler.END
 
 
 @require_auth
@@ -753,6 +853,8 @@ async def add_year(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
 
 async def add_cancel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     user_input.pop(update.effective_user.id, None)
+    context.user_data.pop("editing_person_id", None)
+    context.user_data.pop("editing_person_page", None)
     await update.effective_message.reply_text(
         "❌ لغو شد.", reply_markup=main_keyboard(is_owner(update.effective_user.id))
     )
@@ -971,12 +1073,17 @@ def build_application(token: str) -> Application:
         entry_points=[
             CommandHandler("add", add_start),
             CallbackQueryHandler(add_start, pattern=f"^{CB_ADD}$"),
+            CallbackQueryHandler(person_edit_start, pattern=rf"^{CB_PERSON_EDIT}:\d+:\d+$"),
         ],
         states={
             ASK_NAME: [MessageHandler(filters.TEXT & ~filters.COMMAND, add_name)],
             ASK_DAY: [MessageHandler(filters.TEXT & ~filters.COMMAND, add_day)],
             ASK_MONTH: [MessageHandler(filters.TEXT & ~filters.COMMAND, add_month)],
             ASK_YEAR: [MessageHandler(filters.TEXT & ~filters.COMMAND, add_year)],
+            EDIT_NAME: [MessageHandler(filters.TEXT & ~filters.COMMAND, edit_person_name)],
+            EDIT_DAY: [MessageHandler(filters.TEXT & ~filters.COMMAND, edit_person_day)],
+            EDIT_MONTH: [MessageHandler(filters.TEXT & ~filters.COMMAND, edit_person_month)],
+            EDIT_YEAR: [MessageHandler(filters.TEXT & ~filters.COMMAND, edit_person_year)],
         },
         fallbacks=[CommandHandler("cancel", add_cancel)],
         allow_reentry=True,
@@ -1015,6 +1122,9 @@ def build_application(token: str) -> Application:
     )
     application.add_handler(
         CallbackQueryHandler(cb_list_page, pattern=rf"^{CB_LIST_PAGE}:\d+$")
+    )
+    application.add_handler(
+        CallbackQueryHandler(cb_person_details, pattern=rf"^{CB_PERSON_DETAILS}:\d+:\d+$")
     )
     application.add_handler(
         CallbackQueryHandler(

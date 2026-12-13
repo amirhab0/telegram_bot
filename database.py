@@ -108,6 +108,22 @@ def delete_person(person_id: int) -> bool:
         conn.close()
 
 
+def update_person(person_id: int, name: str, day: int, month: int, year: int) -> bool:
+    """Update a person's name and birthday. Return False if it duplicates another row."""
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "UPDATE personnel SET name = ?, day = ?, month = ?, year = ? WHERE id = ?",
+            (name.strip(), day, month, year, person_id),
+        )
+        conn.commit()
+        return cur.rowcount > 0
+    except sqlite3.IntegrityError:
+        return False
+    finally:
+        conn.close()
+
+
 def count_people() -> int:
     conn = get_connection()
     try:
