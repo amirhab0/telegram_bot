@@ -4,8 +4,10 @@
 import logging
 import os
 import tempfile
+from datetime import datetime
 from functools import wraps
 from typing import Dict
+from zoneinfo import ZoneInfo
 
 from telegram import Update, InputFile, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
@@ -15,6 +17,7 @@ from telegram.ext import (
     MessageHandler,
     ConversationHandler,
     CallbackQueryHandler,
+    ApplicationHandlerStop,
     filters,
 )
 
@@ -62,7 +65,17 @@ CB_LIST_PAGE = "people_page"
 CB_PERSON_DELETE = "people_delete"
 CB_PERSON_DELETE_CONFIRM = "people_delete_confirm"
 CB_PERSON_DELETE_CANCEL = "people_delete_cancel"
+CB_LIST_MONTHS = "people_months"
+CB_LIST_MONTH = "people_month"
+CB_LIST_SEARCH = "people_search"
+CB_LIST_SEARCH_CANCEL = "people_search_cancel"
+CB_LIST_SEARCH_CLEAR = "people_search_clear"
 PEOPLE_PER_PAGE = 8
+JALALI_MONTHS = (
+    "فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور",
+    "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند",
+)
+TEHRAN_TZ = ZoneInfo("Asia/Tehran")
 
 # حالت‌های dialogue برای افزودن دستی
 ASK_NAME, ASK_DAY, ASK_MONTH, ASK_YEAR = range(4)
@@ -262,7 +275,7 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     text = (
         "📖 راهنمای استفاده:\n\n"
         "(دستورات زیر از طریق منو هم قابل دسترسی هستند)\n"
-        "• 📋 لیست تولدها — نمایش همه ذخیره‌شده‌ها\n"
+        "• 📋 لیست تولدها — نمایش تولدهای ماه جاری، انتخاب ماه و جستجو بر اساس نام\n"
         "• 🎂 افزودن همکار — افزودن دستی فرد جدید\n"
         "• 📁 فایل اکسل — آپلود فایل یا دریافت قالب/خروجی\n"
         "• ⚙️ تنظیمات — مشاهده آمار و دریافت‌کنندگان اعلان\n"
@@ -304,33 +317,66 @@ async def cb_main(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 @require_auth
 async def cb_list(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await show_people_list(update, page=0)
+    current_month = jdatetime.date.fromgregorian(
+        date=datetime.now(TEHRAN_TZ).date()
+    ).month
+    context.user_data["birthday_list_month"] = current_month
+    context.user_data["birthday_list_search"] = ""
+    await show_people_list(update, context, page=0)
 
 
 async def show_people_list(
-    update: Update, page: int = 0, notice: str | None = None
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    page: int = 0,
+    notice: str | None = None,
 ) -> None:
     people = get_all_people()
-    if not people:
-        text = (notice + "\n\n" if notice else "") + "📋 هنوز همکاری ثبت نشده است."
-        await send_or_edit(update, text, reply_markup=back_keyboard())
-        return
+    month = context.user_data.get("birthday_list_month", 0)
+    search = context.user_data.get("birthday_list_search", "")
+    if month:
+        people = [person for person in people if person["month"] == month]
+    if search:
+        normalized_search = normalize_person_name(search)
+        people = [
+            person for person in people
+            if normalized_search in normalize_person_name(person["name"])
+        ]
 
     page_count = (len(people) + PEOPLE_PER_PAGE - 1) // PEOPLE_PER_PAGE
-    page = max(0, min(page, page_count - 1))
+    page = max(0, min(page, page_count - 1)) if page_count else 0
     start = page * PEOPLE_PER_PAGE
     page_people = people[start : start + PEOPLE_PER_PAGE]
     lines = []
     if notice:
         lines.extend([notice, ""])
-    lines.extend(
-        [
-            f"📋 فهرست همکاران ({start + 1} تا {start + len(page_people)} از {len(people)})",
-            "برای حذف هر نفر، دکمه زیر نام او را بزنید:",
-            "",
-        ]
-    )
     keyboard = []
+    month_label = JALALI_MONTHS[month - 1] if month else "همه ماه‌ها"
+    if people:
+        lines.extend(
+            [
+                f"🎂 تولدهای {month_label} ({start + 1} تا {start + len(page_people)} از {len(people)})",
+                "برای حذف هر نفر، دکمه زیر نام او را بزنید:",
+                "",
+            ]
+        )
+    else:
+        lines.append(f"🎂 تولدی در {month_label} پیدا نشد.")
+        if search:
+            lines.append(f"عبارت جستجو: «{search}»")
+        lines.append("")
+
+    keyboard.append(
+        [InlineKeyboardButton("📅 انتخاب ماه", callback_data=CB_LIST_MONTHS)]
+    )
+    keyboard.append(
+        [InlineKeyboardButton("🔎 جستجو بر اساس نام", callback_data=CB_LIST_SEARCH)]
+    )
+    if search:
+        keyboard.append(
+            [InlineKeyboardButton("پاک کردن جستجو", callback_data=CB_LIST_SEARCH_CLEAR)]
+        )
+
     for index, person in enumerate(page_people, start=start + 1):
         name = " ".join(str(person["name"]).split())[:100]
         lines.append(
@@ -349,7 +395,9 @@ async def show_people_list(
     navigation = []
     if page > 0:
         navigation.append(
-            InlineKeyboardButton("⬅️ قبلی", callback_data=f"{CB_LIST_PAGE}:{page - 1}")
+            InlineKeyboardButton(
+                "⬅️ قبلی", callback_data=f"{CB_LIST_PAGE}:{page - 1}"
+            )
         )
     if page + 1 < page_count:
         navigation.append(
@@ -365,10 +413,104 @@ async def show_people_list(
     )
 
 
+def normalize_person_name(value: str) -> str:
+    return (
+        " ".join(str(value).split())
+        .casefold()
+        .replace("ي", "ی")
+        .replace("ك", "ک")
+        .replace("\u200c", "")
+    )
+
+
+@require_auth
+async def cb_list_months(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    buttons = [[InlineKeyboardButton("همه ماه‌ها", callback_data=f"{CB_LIST_MONTH}:0")]]
+    for start_month in range(1, 13, 3):
+        buttons.append(
+            [
+                InlineKeyboardButton(
+                    JALALI_MONTHS[month - 1],
+                    callback_data=f"{CB_LIST_MONTH}:{month}",
+                )
+                for month in range(start_month, min(start_month + 3, 13))
+            ]
+        )
+    buttons.append(
+        [InlineKeyboardButton("🔙 بازگشت به فهرست", callback_data=CB_LIST)]
+    )
+    await send_or_edit(
+        update,
+        "ماه موردنظر را برای دیدن تولدها انتخاب کنید:",
+        reply_markup=InlineKeyboardMarkup(buttons),
+    )
+
+
+@require_auth
+async def cb_list_month(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    month = int(update.callback_query.data.rsplit(":", 1)[1])
+    context.user_data["birthday_list_month"] = month
+    context.user_data["birthday_list_search"] = ""
+    await show_people_list(update, context, page=0)
+
+
+@require_auth
+async def cb_list_search(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    context.user_data["birthday_list_search_pending"] = True
+    month = context.user_data.get("birthday_list_month", 0)
+    scope = JALALI_MONTHS[month - 1] if month else "همه ماه‌ها"
+    query = update.callback_query
+    await query.answer()
+    await query.message.reply_text(
+        f"نام یا بخشی از نام همکار را بفرستید تا در تولدهای {scope} جستجو کنم:",
+        reply_markup=InlineKeyboardMarkup(
+            [[InlineKeyboardButton("لغو", callback_data=f"{CB_LIST_SEARCH_CANCEL}:{month}")]]
+        ),
+    )
+
+
+async def receive_list_search(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    if not context.user_data.get("birthday_list_search_pending"):
+        return
+    user = update.effective_user
+    if user is None or not check_auth(user.id):
+        context.user_data["birthday_list_search_pending"] = False
+        if user is not None:
+            await update.effective_message.reply_text(
+                "⛔ شما به ربات دسترسی ندارید."
+            )
+        raise ApplicationHandlerStop
+    search = update.effective_message.text.strip()
+    context.user_data["birthday_list_search_pending"] = False
+    context.user_data["birthday_list_search"] = search
+    await show_people_list(update, context, page=0)
+    raise ApplicationHandlerStop
+
+
+@require_auth
+async def cb_list_search_cancel(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    month = int(update.callback_query.data.rsplit(":", 1)[1])
+    context.user_data["birthday_list_search_pending"] = False
+    context.user_data["birthday_list_month"] = month
+    await show_people_list(update, context, page=0)
+
+
+@require_auth
+async def cb_list_search_clear(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    context.user_data["birthday_list_search"] = ""
+    await show_people_list(update, context, page=0)
+
+
 @require_auth
 async def cb_list_page(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     page = int(update.callback_query.data.rsplit(":", 1)[1])
-    await show_people_list(update, page=page)
+    await show_people_list(update, context, page=page)
 
 
 @require_auth
@@ -377,7 +519,7 @@ async def cb_person_delete(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     person_id, page = int(person_id), int(page)
     person = next((p for p in get_all_people() if p["id"] == person_id), None)
     if person is None:
-        await show_people_list(update, page, "این همکار قبلاً حذف شده است.")
+        await show_people_list(update, context, page, "این همکار قبلاً حذف شده است.")
         return
 
     name = " ".join(str(person["name"]).split())[:100]
@@ -407,11 +549,11 @@ async def cb_person_delete_confirm(
     person_id, page = int(person_id), int(page)
     person = next((p for p in get_all_people() if p["id"] == person_id), None)
     if person is None:
-        await show_people_list(update, page, "این همکار قبلاً حذف شده است.")
+        await show_people_list(update, context, page, "این همکار قبلاً حذف شده است.")
         return
     delete_person(person_id)
     name = " ".join(str(person["name"]).split())[:100]
-    await show_people_list(update, page, f"✅ «{name}» حذف شد.")
+    await show_people_list(update, context, page, f"✅ «{name}» حذف شد.")
 
 
 @require_auth
@@ -419,7 +561,7 @@ async def cb_person_delete_cancel(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
     page = int(update.callback_query.data.rsplit(":", 1)[1])
-    await show_people_list(update, page)
+    await show_people_list(update, context, page)
 
 
 @require_auth
@@ -840,10 +982,37 @@ def build_application(token: str) -> Application:
         allow_reentry=True,
     )
     application.add_handler(add_conv)
+    application.add_handler(
+        MessageHandler(
+            filters.TEXT & ~filters.COMMAND,
+            receive_list_search,
+        ),
+        group=-1,
+    )
 
     # دکمه‌های منو (CallbackQuery)
     application.add_handler(CallbackQueryHandler(cb_main, pattern=f"^{CB_MAIN}$"))
     application.add_handler(CallbackQueryHandler(cb_list, pattern=f"^{CB_LIST}$"))
+    application.add_handler(
+        CallbackQueryHandler(cb_list_months, pattern=f"^{CB_LIST_MONTHS}$")
+    )
+    application.add_handler(
+        CallbackQueryHandler(cb_list_month, pattern=rf"^{CB_LIST_MONTH}:(?:[0-9]|1[0-2])$")
+    )
+    application.add_handler(
+        CallbackQueryHandler(cb_list_search, pattern=f"^{CB_LIST_SEARCH}$")
+    )
+    application.add_handler(
+        CallbackQueryHandler(
+            cb_list_search_cancel,
+            pattern=rf"^{CB_LIST_SEARCH_CANCEL}:(?:[0-9]|1[0-2])$",
+        )
+    )
+    application.add_handler(
+        CallbackQueryHandler(
+            cb_list_search_clear, pattern=f"^{CB_LIST_SEARCH_CLEAR}$"
+        )
+    )
     application.add_handler(
         CallbackQueryHandler(cb_list_page, pattern=rf"^{CB_LIST_PAGE}:\d+$")
     )
